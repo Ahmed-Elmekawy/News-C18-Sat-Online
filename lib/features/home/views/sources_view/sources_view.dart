@@ -16,9 +16,9 @@ import 'package:news/models/category_model.dart';
 import 'package:provider/provider.dart';
 
 class SourcesView extends StatefulWidget {
-  SourcesView({super.key, required this.category});
+  final CategoryModel category;
 
-  CategoryModel category;
+  const SourcesView({super.key, required this.category});
 
   @override
   State<SourcesView> createState() => _SourcesViewState();
@@ -27,12 +27,26 @@ class SourcesView extends StatefulWidget {
 class _SourcesViewState extends State<SourcesView> {
   late SourcesViewModel sourcesViewModel;
   late ArticlesViewModel articlesViewModel;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
+    _scrollController.addListener(_onScroll);
     fetchData();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      articlesViewModel.loadMore();
+    }
   }
 
   void fetchData() async {
@@ -47,9 +61,11 @@ class _SourcesViewState extends State<SourcesView> {
       ),
     );
     await sourcesViewModel.loadSources(widget.category);
-    articlesViewModel.loadArticles(
-      (sourcesViewModel.state as SourcesSuccess).sources[0],
-    );
+    if (sourcesViewModel.state is SourcesSuccess) {
+      articlesViewModel.loadArticles(
+        source: (sourcesViewModel.state as SourcesSuccess).sources[0],
+      );
+    }
   }
 
   @override
@@ -66,16 +82,16 @@ class _SourcesViewState extends State<SourcesView> {
               var state = viewModel.state;
               switch (state) {
                 case SourcesInitial():
-                  return Container();
+                  return const SizedBox.shrink();
                 case SourcesLoading():
-                  return Center(child: CircularProgressIndicator());
+                  return const Center(child: CircularProgressIndicator());
                 case SourcesSuccess():
                   List<Source> sources = state.sources;
                   return DefaultTabController(
                     length: sources.length,
                     child: TabBar(
                       onTap: (index) {
-                        articlesViewModel.loadArticles(sources[index]);
+                        articlesViewModel.loadArticles(source: sources[index]);
                       },
                       tabAlignment: TabAlignment.start,
                       dividerColor: Colors.transparent,
@@ -100,46 +116,52 @@ class _SourcesViewState extends State<SourcesView> {
                   return Center(
                     child: Text(
                       state.message,
-                      style: TextStyle(color: Colors.white),
+                      style: const TextStyle(color: Colors.white),
                     ),
                   );
-                case null:
-                  return Container();
+                default:
+                  return const SizedBox.shrink();
               }
             },
           ),
-          Consumer<ArticlesViewModel>(
-            builder: (_, viewModel, _) {
-              var state = viewModel.state;
+          Expanded(
+            child: Consumer<ArticlesViewModel>(
+              builder: (_, viewModel, __) {
+                var state = viewModel.state;
 
-              switch (state) {
-                case ArticlesLoading():
-                  {
-                    return Center(child: CircularProgressIndicator());
-                  }
-                case ArticlesError():
-                  {
-                    return Center(child: Text(state.message));
-                  }
-                case ArticlesSuccess():
-                  {
-                    List<Article> articles = state.articles;
-                    return Expanded(
-                      child: ListView.separated(
-                        itemBuilder: (context, index) =>
-                            ArticleItem(article: articles[index]),
-                        separatorBuilder: (context, index) =>
-                            SizedBox(height: 16.h),
-                        itemCount: articles.length,
-                      ),
-                    );
-                  }
-                case ArticlesInitial():
-                  return Container();
-                case null:
-                  return Container();
-              }
-            },
+                if (state is ArticlesLoading && viewModel.articles.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                } else if (state is ArticlesError &&
+                    viewModel.articles.isEmpty) {
+                  return Center(child: Text(state.message));
+                }
+
+                List<Article> articles = viewModel.articles;
+                if (articles.isEmpty) {
+                  return const Center(
+                    child: Text("No articles found",
+                        style: TextStyle(color: Colors.white)),
+                  );
+                }
+
+                return ListView.separated(
+                  controller: _scrollController,
+                  padding: REdgeInsets.all(16),
+                  itemBuilder: (context, index) {
+                    if (index < articles.length) {
+                      return ArticleItem(article: articles[index]);
+                    } else {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 32),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                  },
+                  separatorBuilder: (context, index) => SizedBox(height: 16.h),
+                  itemCount: articles.length + (viewModel.hasMore ? 1 : 0),
+                );
+              },
+            ),
           ),
         ],
       ),
